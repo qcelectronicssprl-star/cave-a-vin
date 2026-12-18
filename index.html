@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma cave à vin</title>
+<meta name="description" content="Application de gestion de cave à vin : on charge les photos des étiquettes, Claude lit le domaine, l'appellation, la provenance, le cépage et le millésime, puis cherche sur internet les notes d'appréciation (Vivino, critiques) et la période d'apogée, et propose des accords mets-vins pour chaque bouteille. L'inventaire se classe par provenance, cépage ou année et s'exporte en tableau Excel. Ressemble à un livre de cave ou un inventaire de sommelier, aux couleurs bordeaux.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#140a0e);--ink:light-dark(#1d1013,#f3e9ec);--mut:light-dark(#6e5a60,#b9a3aa);--line:light-dark(#ead9de,#3a2229);--wine:#6b1730;--wine2:light-dark(#f7edf0,#24121a);--gold:light-dark(#9a6b00,#e2b448);--ok:light-dark(#1f6b3a,#6fd193);--warn:light-dark(#a14a00,#f0a45c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Cormorant Garamond",Georgia,serif;line-height:1.05;margin:0}
+button,select,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:500}
+button.pri{background:var(--wine);border-color:var(--wine);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--wine);color:#fff;padding:28px 0 24px}
+header .wrap{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(36px,6vw,52px)}
+header p{margin:6px 0 0;color:#f0d6dd;max-width:60ch}
+.kpis{display:flex;gap:28px;flex-wrap:wrap}
+.kpis b{display:block;font:700 34px/1 "Cormorant Garamond",serif;color:#fff}
+.kpis span{font-size:13px;color:#f0d6dd}
+</style>
+<header><div class="wrap">
+  <div><h1>Ma cave à vin</h1><p>Chargez les photos d'étiquettes : Claude lit le vin, cherche ses notes sur internet, et tout se range par provenance, cépage et millésime, prêt pour Excel.</p></div>
+  <div class="kpis"><div><b id="kRef">–</b><span>références</span></div><div><b id="kBt">–</b><span>bouteilles</span></div><div><b id="kNote">–</b><span>note moyenne /5</span></div><div><b id="kBoire">–</b><span>à boire maintenant</span></div></div>
+</div></header>
+
+<style>
+.import{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;padding:28px 0 8px}
+@media(max-width:820px){.import{grid-template-columns:minmax(0,1fr)}}
+.drop{border:2px dashed var(--wine);border-radius:16px;background:var(--wine2);padding:26px;display:flex;flex-direction:column;gap:12px;justify-content:center;min-height:220px}
+.drop.on{background:light-dark(#f1dbe2,#33161f)}
+.drop h2{font-size:28px;color:light-dark(var(--wine),#f3c3d0)}
+.drop label.chk{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--mut)}
+.drop label.chk input{width:22px;min-height:22px}
+.small{font-size:13px;color:var(--mut)}
+#queue{display:flex;flex-direction:column;gap:14px}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px}
+@media(max-width:520px){.card{grid-template-columns:minmax(0,1fr)}}
+.card img{width:120px;height:160px;object-fit:cover;border-radius:8px;background:var(--wine2)}
+.fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 10px}
+.fg label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.fg .w2{grid-column:span 2}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.status{font-size:14px;color:var(--mut)}
+.empty{color:var(--mut);border:1px solid var(--line);border-radius:14px;padding:20px}
+.flag{color:var(--warn);font-size:13px}
+</style>
+<section class="wrap import">
+  <div class="drop" id="drop">
+    <h2>Ajouter des bouteilles</h2>
+    <div class="small">Glissez ici les photos d'étiquettes (JPG, PNG) ou choisissez-les. Une photo = une bouteille.</div>
+    <input type="file" id="file" accept="image/*" multiple>
+    <label class="chk"><input type="checkbox" id="pair"> Les photos choisies sont le recto et le verso d'une même bouteille</label>
+    <div class="status" id="impStatus"></div>
+  </div>
+  <div>
+    <h2 style="font-size:28px;margin-bottom:12px">À valider</h2>
+    <div id="queue"><div class="empty">Les étiquettes lues apparaîtront ici : vérifiez, complétez la quantité et l'emplacement, puis ajoutez-les à la cave.</div></div>
+  </div>
+</section>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:26px 0 12px;border-top:1px solid var(--line);margin-top:24px}
+.bar h2{font-size:36px;flex:1 1 220px}
+.bar label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.bar select,.bar input{width:auto;min-width:170px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mut);border-bottom:2px solid var(--wine);padding:8px 8px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+tr.grp td{background:var(--wine2);font:700 20px/1.2 "Cormorant Garamond",serif;color:light-dark(var(--wine),#f3c3d0);padding:10px 8px}
+tr.grp td span{font:500 13px Inter,sans-serif;color:var(--mut);margin-left:10px}
+td img{width:44px;height:58px;object-fit:cover;border-radius:5px;display:block}
+.nm b{display:block}.nm span{color:var(--mut);font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.note b{font-size:17px;color:var(--gold)}.note span{display:block;font-size:12px;color:var(--mut)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.t-boire{color:var(--ok)}.t-garder{color:var(--gold)}.t-passe{color:var(--warn)}
+.acts{display:flex;gap:4px;flex-wrap:wrap}
+.acts button{min-height:36px;padding:0 10px;font-size:13px}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{min-height:32px;width:32px;padding:0}
+.src{font-size:12px}.src a{color:var(--gold)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:0}.stack tr.grp td::before{content:none}}
+</style>
+<section class="wrap">
+  <div class="bar">
+    <h2>Inventaire</h2>
+    <label>Classer par<select id="grp"><option value="prov">Provenance (pays › région)</option><option value="cep">Cépage</option><option value="mil">Millésime</option><option value="coul">Couleur</option><option value="garde">Garde (à boire / à garder)</option></select></label>
+    <label>Rechercher<input id="q" type="search" placeholder="domaine, appellation…"></label>
+    <button id="allNotes">Chercher toutes les notes</button>
+    <button id="allAcc">Conseils d'accords</button>
+    <button class="pri" id="xls">Exporter en Excel</button>
+    <button id="cfg">Réglages et sauvegarde</button>
+  </div>
+  <div class="status" id="listStatus">Chargement de la cave…</div>
+  <table class="stack" id="tbl"><thead><tr><th></th><th>Vin</th><th>Provenance</th><th>Cépage(s)</th><th>Millésime</th><th>Qté</th><th>Note web</th><th>Critiques</th><th>À servir avec</th><th>Garde</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+  <p class="small" style="margin:18px 0 40px">Les notes viennent d'une recherche web faite par Claude (Vivino, Wine-Searcher, critiques). Vérifiez-les via les liens « sources » ; elles peuvent concerner un millésime voisin quand celui-ci n'est pas noté.</p>
+</section>
+
+<style>
+#ov{position:fixed;inset:0;background:rgba(20,5,10,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#ov.on{display:flex}
+#dlg{background:var(--bg);border-radius:16px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:20px}
+#dlg h2{font-size:28px;margin-bottom:12px}
+.det{font-size:14px;margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.det ul{margin:6px 0;padding-left:18px}
+</style>
+<div id="ov" role="dialog" aria-modal="true"><div id="dlg"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COUL={Rouge:'#7a1730',Blanc:'#d9c36a','Rosé':'#e891a8',Effervescent:'#c7d6e0',Liquoreux:'#d79a2b',Autre:'#999'};
+const F=[['nom','Nom du vin / cuvée','text','w2'],['domaine','Domaine / Château','text','w2'],['appellation','Appellation','text'],['classement','Classement','text'],['pays','Pays','text'],['region','Région','text'],['couleur','Couleur','sel'],['cepages','Cépage(s)','text','w2'],['millesime','Millésime','num'],['degre','Degré (%)','text'],['contenance','Contenance','text'],['quantite','Quantité','num'],['emplacement','Emplacement','text'],['prixAchat',"Prix d'achat",'num'],['devise','Devise','text'],['commentaire','Mon commentaire','text','w2']];
+let db=null,assets=null,sample=null,downloads=null,canImg=false,canWeb=false;
+let wines=[],queue=[],busy=new Set(),busyA=new Set();
+const year=new Date().getFullYear();
+
+function garde(w){const n=w.notes;if(!n||(!n.apogeeDebut&&!n.apogeeFin))return '';if(n.apogeeDebut&&year<n.apogeeDebut)return 'À garder';if(n.apogeeFin&&year>n.apogeeFin)return 'Passé ?';return 'À boire'}
+function provOf(w){return [w.pays||'Pays ?',w.region].filter(Boolean).join(' › ')}
+function sortKey(w){return [w.pays||'zz',w.region||'zz',w.cepages||'zz',String(w.millesime||9999),w.domaine||'',w.nom||''].join('|').toLowerCase()}
+function sorted(list){return [...list].sort((a,b)=>sortKey(a).localeCompare(sortKey(b),'fr'))}
+function bestCrit(w){const c=w.notes?.critiques||[];return c.map(x=>`${x.critique} ${x.note}${x.millesime&&x.millesime!=w.millesime?' ('+x.millesime+')':''}`).join(' · ')}
+
+/* ---------- images ---------- */
+function shrink(file,max,q){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res(b):rej(new Error('image')),'image/jpeg',q)};im.onerror=()=>rej(new Error("Image illisible"));im.src=u})}
+
+const LABEL_PROMPT=`Tu es sommelier. Lis la ou les photos d'étiquette de vin jointes (recto et éventuellement contre-étiquette).
+Réponds UNIQUEMENT avec un objet JSON :
+{"nom":"nom de la cuvée ou du vin","domaine":"domaine/château/producteur","appellation":"appellation (AOC/AOP/DOC/AVA…)","classement":"ex. Grand Cru Classé, Premier Cru, Riserva, ou vide","pays":"pays en français","region":"région viticole en français (ex. Bordeaux, Bourgogne, Toscane, Rioja, Stellenbosch)","couleur":"Rouge|Blanc|Rosé|Effervescent|Liquoreux|Autre","cepages":"cépages séparés par des virgules","cepagesDeduits":true/false,"millesime":nombre ou null,"degre":"ex. 13,5","contenance":"ex. 75 cl","confiance":nombre entre 0 et 1}
+Si les cépages ne figurent pas sur l'étiquette, donne les cépages habituels de l'appellation et mets "cepagesDeduits":true. Déduis pays et région de l'appellation si besoin. Mets null ou "" pour ce qui est illisible ; n'invente pas de millésime.`;
+
+async function readLabel(files){
+  const imgs=[];for(const f of files)imgs.push(await shrink(f,1500,.85));
+  const thumb=await shrink(files[0],500,.8);
+  const item={id:crypto.randomUUID(),thumbUrl:URL.createObjectURL(thumb),thumb,state:'lecture',data:{}};
+  queue.unshift(item);drawQueue();
+  try{
+    const r=await sample.json(LABEL_PROMPT,{images:imgs,modelTier:'default'});
+    item.data=Object.assign({quantite:1,devise:'FCFA'},r||{});item.state='ok';
+  }catch(e){item.state='err';item.err=e?.code==='rate_limited'?'Trop de demandes, réessayez dans un instant.':(e?.message||'Lecture impossible');item.data={quantite:1,devise:'FCFA'}}
+  drawQueue();
+}
+async function handleFiles(list){
+  const files=[...list].filter(f=>f.type.startsWith('image/'));if(!files.length)return;
+  if(!sample||!canImg){$('impStatus').textContent="La lecture d'étiquettes n'est pas disponible dans cette vue.";return}
+  const groups=$('pair').checked?[files]:files.map(f=>[f]);
+  let n=0;for(const g of groups){n++;$('impStatus').textContent=`Lecture de l'étiquette ${n} sur ${groups.length}…`;await readLabel(g)}
+  $('impStatus').textContent=`${groups.length} étiquette(s) lue(s). Vérifiez-les à droite.`;$('file').value='';
+}
+
+function formHTML(d,pre){return `<div class="fg">${F.map(([k,l,t,c])=>`<label class="${c||''}">${l}${t==='sel'?`<select data-k="${k}" id="${pre}-${k}">${Object.keys(COUL).map(o=>`<option${d[k]===o?' selected':''}>${o}</option>`).join('')}</select>`:`<input data-k="${k}" id="${pre}-${k}" type="${t==='num'?'number':'text'}" value="${esc(d[k])}">`}</label>`).join('')}</div>`}
+function readForm(root){const o={};root.querySelectorAll('[data-k]').forEach(e=>{let v=e.value.trim();if(e.type==='number')v=v===''?null:Number(v);o[e.dataset.k]=v});return o}
+
+function drawQueue(){
+  const q=$('queue');
+  if(!queue.length){q.innerHTML='<div class="empty">Rien à valider. Les étiquettes lues apparaîtront ici.</div>';return}
+  q.innerHTML=queue.map(it=>`<div class="card" data-id="${it.id}"><img src="${it.thumbUrl}" alt="Étiquette">
+  <div>${it.state==='lecture'?'<div class="status">Lecture de l\'étiquette par Claude…</div>':`
+   ${it.state==='err'?`<div class="flag">${esc(it.err)} Vous pouvez saisir à la main.</div>`:''}
+   ${it.data.cepagesDeduits?'<div class="flag">Cépages non indiqués sur l\'étiquette : déduits de l\'appellation.</div>':''}
+   ${it.data.confiance!=null&&it.data.confiance<.6?'<div class="flag">Lecture incertaine : vérifiez les champs.</div>':''}
+   ${formHTML(it.data,'q'+it.id.slice(0,6))}
+   <div class="row"><button class="pri" data-a="add">Ajouter à la cave</button><button data-a="drop">Écarter</button></div>`}</div></div>`).join('');
+}
+$('queue').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const card=b.closest('.card'),it=queue.find(x=>x.id===card.dataset.id);if(!it)return;
+  if(b.dataset.a==='drop'){queue=queue.filter(x=>x!==it);drawQueue();return}
+  if(!db){alert2("La cave n'est pas accessible (connexion requise).");return}
+  b.disabled=true;b.textContent='Ajout…';
+  const w=readForm(card);w.cepagesDeduits=!!it.data.cepagesDeduits;w.dateAjout=new Date().toLocaleDateString('fr-FR');
+  try{if(it.thumb)w.photo=await toDataURL(it.thumb)}catch(_){}
+  try{await db.doc('vins/'+it.id).set(w);queue=queue.filter(x=>x!==it);drawQueue();if(sample){fetchAccords(it.id);if(canWeb)fetchNotes(it.id)}}
+  catch(err){b.disabled=false;b.textContent='Ajouter à la cave';alert2("Échec de l'enregistrement : "+(err?.message||''))}
+});
+
+/* ---------- drop zone ---------- */
+const dz=$('drop');
+['dragenter','dragover'].forEach(x=>dz.addEventListener(x,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(x=>dz.addEventListener(x,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>handleFiles(e.dataTransfer.files));
+$('file').addEventListener('change',e=>handleFiles(e.target.files));
+
+/* ---------- notes web ---------- */
+function notesPrompt(w){
+  const desc=[w.domaine,w.nom,w.appellation,w.classement,w.region,w.pays,w.couleur,w.millesime&&('millésime '+w.millesime)].filter(Boolean).join(', ');
+  return `Recherche sur le web les appréciations de ce vin : ${desc}.
+Cherche la note moyenne des amateurs (Vivino, sur 5, avec le nombre d'avis) et les notes des critiques (Wine Advocate/Parker, Wine Spectator, James Suckling, Decanter, Jancis Robinson, Guide Hachette, Bettane & Desseauve, RVF…) pour ce millésime précis ; à défaut, le millésime le plus proche, en le précisant. Donne aussi la période d'apogée (fenêtre de dégustation) et le prix moyen constaté.
+Réponds UNIQUEMENT avec un objet JSON :
+{"moyenne":nombre sur 5 ou null,"nbAvis":nombre ou null,"source":"site de la note moyenne","critiques":[{"critique":"nom court","note":"ex. 94/100 ou 17/20","millesime":année}],"apogeeDebut":année ou null,"apogeeFin":année ou null,"prixMoyen":nombre ou null,"devisePrix":"EUR","resume":"2 phrases en français sur le style et la réputation du vin","sources":[{"titre":"…","url":"https://…"}]}
+N'invente rien : mets null ou une liste vide quand tu ne trouves pas.`}
+async function fetchNotes(id){
+  const w=wines.find(x=>x.id===id);if(!w||busy.has(id))return;
+  busy.add(id);draw();
+  try{
+    const r=await sample.json(notesPrompt(w),{webSearch:true,modelTier:'default'});
+    const n=Object.assign({},r||{});n.date=new Date().toLocaleDateString('fr-FR');
+    n.sources=(n.sources||[]).filter(s=>/^https:\/\//.test(s?.url||''));
+    await db.doc('vins/'+id).update({notes:n});
+  }catch(e){alert2('Recherche des notes impossible pour « '+(w.domaine||w.nom||'ce vin')+' » : '+(e?.code==='rate_limited'?'trop de demandes, réessayez plus tard.':(e?.message||'erreur')))}
+  busy.delete(id);draw();
+}
+$('allNotes').addEventListener('click',async()=>{
+  const b=$('allNotes');b.disabled=true;const todo=wines.filter(w=>!w.notes);const list=todo.length?todo:wines;
+  for(let i=0;i<list.length;i++){b.textContent=`Notes ${i+1}/${list.length}…`;await fetchNotes(list[i].id)}
+  b.disabled=false;b.textContent='Chercher toutes les notes';
+});
+
+/* ---------- accords mets-vins ---------- */
+function accPrompt(w){
+  const desc=[w.domaine,w.nom,w.appellation,w.classement,w.region,w.pays,w.couleur,w.cepages&&('cépages : '+w.cepages),w.millesime&&('millésime '+w.millesime)].filter(Boolean).join(', ');
+  return `Tu es sommelier. Pour ce vin : ${desc}${w.notes?.resume?'. Style : '+w.notes.resume:''}.
+Propose des accords mets-vins pour un amateur qui vit au Bénin (Cotonou) et cuisine aussi bien français, international qu'ouest-africain.
+Réponds UNIQUEMENT avec un objet JSON :
+{"plats":["4 à 5 plats précis qui s'accordent bien, du plus évident au plus original"],"local":"1 ou 2 plats béninois ou ouest-africains qui s'accordent avec ce vin (ex. poisson braisé, poulet bicyclette, sauce d'arachide, amiwo, atassi, kedjenou), avec une demi-phrase d'explication","fromages":"fromages conseillés","eviter":"ce qu'il vaut mieux éviter avec ce vin","temperature":"température de service, ex. 16-17 °C","carafage":"carafer ou non, combien de temps","pourquoi":"1 phrase qui explique la logique de l'accord"}`}
+async function fetchAccords(id){
+  const w=wines.find(x=>x.id===id);if(!w||busyA.has(id)||!sample)return;
+  busyA.add(id);draw();
+  try{const r=await sample.json(accPrompt(w),{modelTier:'default'});const a=Object.assign({},r||{});a.plats=(a.plats||[]).map(String);await db.doc('vins/'+id).update({accords:a})}
+  catch(e){alert2('Conseils d\'accords impossibles pour « '+(w.domaine||w.nom||'ce vin')+' » : '+(e?.code==='rate_limited'?'trop de demandes, réessayez plus tard.':(e?.message||'erreur')))}
+  busyA.delete(id);draw();if($('ov').classList.contains('on')&&$('dlg').dataset.id===id)openSheet(wines.find(x=>x.id===id)||w);
+}
+$('allAcc').addEventListener('click',async()=>{
+  const b=$('allAcc');if(!sample){alert2("Les conseils ne sont pas disponibles dans cette vue.");return}
+  b.disabled=true;const todo=wines.filter(w=>!w.accords);const list=todo.length?todo:wines;
+  for(let i=0;i<list.length;i++){b.textContent=`Accords ${i+1}/${list.length}…`;await fetchAccords(list[i].id)}
+  b.disabled=false;b.textContent="Conseils d'accords";
+});
+
+/* ---------- table ---------- */
+function groupOf(w,g){return g==='prov'?provOf(w):g==='cep'?(w.cepages||'Cépage ?'):g==='mil'?String(w.millesime||'Sans millésime'):g==='coul'?(w.couleur||'Autre'):(garde(w)||'Pas encore noté')}
+function draw(){
+  const g=$('grp').value,q=$('q').value.trim().toLowerCase();
+  let list=sorted(wines).filter(w=>!q||Object.values(w).join(' ').toLowerCase().includes(q));
+  const bt=wines.reduce((s,w)=>s+(+w.quantite||0),0),nt=wines.filter(w=>w.notes?.moyenne);
+  $('kRef').textContent=wines.length;$('kBt').textContent=bt;
+  $('kNote').textContent=nt.length?(nt.reduce((s,w)=>s+ +w.notes.moyenne,0)/nt.length).toFixed(1).replace('.',','):'–';
+  $('kBoire').textContent=wines.filter(w=>garde(w)==='À boire').reduce((s,w)=>s+(+w.quantite||0),0);
+  const groups=new Map();list.forEach(w=>{const k=groupOf(w,g);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(w)});
+  let keys=[...groups.keys()];if(g==='mil')keys.sort();else keys.sort((a,b)=>a.localeCompare(b,'fr'));
+  $('tb').innerHTML=keys.map(k=>{const ws=groups.get(k),n=ws.reduce((s,w)=>s+(+w.quantite||0),0);
+    return `<tr class="grp"><td colspan="11">${esc(k)}<span>${ws.length} réf. · ${n} bouteille${n>1?'s':''}</span></td></tr>`+ws.map(row).join('')}).join('');
+  $('listStatus').textContent=wines.length?(list.length?'':'Aucun vin ne correspond à la recherche.'):'Votre cave est vide : ajoutez des étiquettes ci-dessus.';
+}
+function row(w){
+  const n=w.notes,gd=garde(w),cls=gd==='À boire'?'t-boire':gd==='À garder'?'t-garder':'t-passe';
+  return `<tr data-id="${esc(w.id)}">
+  <td>${/^data:image\//.test(w.photo||'')?`<img src="${esc(w.photo)}" alt="">`:''}</td>
+  <td class="nm"><b><span class="dot" style="background:${COUL[w.couleur]||'#999'}"></span>${esc(w.domaine||w.nom||'Sans nom')}</b><span>${esc([w.domaine?w.nom:'',w.appellation,w.classement].filter(Boolean).join(' · '))}</span></td>
+  <td>${esc(provOf(w))}</td>
+  <td>${esc(w.cepages)}${w.cepagesDeduits?' <span class="small">(déduit)</span>':''}</td>
+  <td>${esc(w.millesime||'NM')}</td>
+  <td><div class="qty"><button data-a="m" aria-label="Retirer une bouteille">−</button><b>${esc(w.quantite??0)}</b><button data-a="p" aria-label="Ajouter une bouteille">+</button></div>${w.emplacement?`<span class="small">${esc(w.emplacement)}</span>`:''}</td>
+  <td class="note">${busy.has(w.id)?'<span>Recherche…</span>':n?.moyenne?`<b>${esc(String(n.moyenne).replace('.',','))}</b><span>${esc(n.source||'')}${n.nbAvis?' · '+esc(n.nbAvis)+' avis':''}</span>`:n?'<span>non trouvée</span>':''}</td>
+  <td class="small">${esc(bestCrit(w))}</td>
+  <td class="small">${busyA.has(w.id)?'Recherche…':esc((w.accords?.plats||[]).slice(0,2).join(' · '))}</td>
+  <td>${gd?`<span class="tag ${cls}">${gd}</span><span class="small" style="display:block">${esc([n.apogeeDebut,n.apogeeFin].filter(Boolean).join('–'))}</span>`:''}</td>
+  <td><div class="acts"><button data-a="v">Fiche</button><button data-a="n"${busy.has(w.id)||!canWeb?' disabled':''}>Notes web</button></div></td></tr>`}
+$('grp').addEventListener('change',draw);$('q').addEventListener('input',draw);
+$('tb').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const id=b.closest('tr').dataset.id,w=wines.find(x=>x.id===id);if(!w)return;
+  const a=b.dataset.a;
+  if(a==='p'||a==='m'){const q=Math.max(0,(+w.quantite||0)+(a==='p'?1:-1));try{await db.doc('vins/'+id).update({quantite:q})}catch(err){alert2('Échec : '+(err?.message||''))}}
+  else if(a==='n')fetchNotes(id);
+  else if(a==='v')openSheet(w);
+});
+
+/* ---------- fiche ---------- */
+function openSheet(w){
+  const n=w.notes,ac=w.accords;$('dlg').dataset.id=w.id;
+  $('dlg').innerHTML=`<h2>${esc(w.domaine||w.nom||'Fiche du vin')}${w.millesime?' '+esc(w.millesime):''}</h2>
+  ${/^data:image\//.test(w.photo||'')?`<img src="${esc(w.photo)}" alt="" style="max-height:220px;border-radius:8px;float:right;margin:0 0 10px 14px">`:''}
+  ${formHTML(w,'e')}
+  ${n?`<div class="det"><b>Appréciations (recherche du ${esc(n.date||'')})</b>
+   <p>${esc(n.resume||'')}</p>
+   <ul>${n.moyenne?`<li>Note amateurs : ${esc(n.moyenne)}/5 ${esc(n.source||'')}${n.nbAvis?' ('+esc(n.nbAvis)+' avis)':''}</li>`:''}
+   ${(n.critiques||[]).map(c=>`<li>${esc(c.critique)} : ${esc(c.note)}${c.millesime?' (millésime '+esc(c.millesime)+')':''}</li>`).join('')}
+   ${n.apogeeDebut||n.apogeeFin?`<li>Apogée : ${esc([n.apogeeDebut,n.apogeeFin].filter(Boolean).join(' – '))}</li>`:''}
+   ${n.prixMoyen?`<li>Prix moyen constaté : ${esc(n.prixMoyen)} ${esc(n.devisePrix||'')}</li>`:''}</ul>
+   <div class="src">${(n.sources||[]).map(s=>`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.titre||s.url)}</a>`).join(' · ')}</div></div>`:''}
+  <div class="det"><b>À servir avec</b>${busyA.has(w.id)?'<p>Recherche des accords…</p>':ac?`
+   <ul>${(ac.plats||[]).map(p=>`<li>${esc(p)}</li>`).join('')}</ul>
+   ${ac.local?`<p><b>Côté cuisine béninoise :</b> ${esc(ac.local)}</p>`:''}
+   ${ac.fromages?`<p><b>Fromages :</b> ${esc(ac.fromages)}</p>`:''}
+   ${ac.eviter?`<p><b>À éviter :</b> ${esc(ac.eviter)}</p>`:''}
+   <p><b>Service :</b> ${esc([ac.temperature,ac.carafage].filter(Boolean).join(' · '))}</p>
+   ${ac.pourquoi?`<p class="small">${esc(ac.pourquoi)}</p>`:''}`:'<p class="small">Pas encore de conseil pour ce vin.</p>'}
+   <button id="acc"${busyA.has(w.id)?' disabled':''}>${ac?'Autres suggestions':'Obtenir les accords'}</button></div>
+  <div class="row"><button class="pri" id="sv">Enregistrer</button><button id="cl">Fermer</button><span style="flex:1"></span><button id="del">Supprimer ce vin</button></div>`;
+  $('ov').classList.add('on');
+  $('cl').onclick=close;
+  $('acc').onclick=()=>fetchAccords(w.id);
+  $('sv').onclick=async()=>{try{await db.doc('vins/'+w.id).update(readForm($('dlg')));close()}catch(err){alert2('Échec : '+(err?.message||''))}};
+  $('del').onclick=()=>{const d=$('del');if(d.dataset.c){db.doc('vins/'+w.id).delete().then(close).catch(err=>alert2('Échec : '+(err?.message||'')))}else{d.dataset.c=1;d.textContent='Confirmer la suppression'}};
+}
+function close(){$('ov').classList.remove('on')}
+$('ov').addEventListener('click',e=>{if(e.target.id==='ov')close()});
+addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+function alert2(msg){$('dlg').dataset.id='';$('dlg').innerHTML=`<p>${esc(msg)}</p><div class="row"><button class="pri" id="cl">OK</button></div>`;$('ov').classList.add('on');$('cl').onclick=close}
+
+/* ---------- Excel ---------- */
+const COLS=[['Pays',w=>w.pays],['Région',w=>w.region],['Appellation',w=>w.appellation],['Domaine / Château',w=>w.domaine],['Cuvée',w=>w.nom],['Classement',w=>w.classement],['Couleur',w=>w.couleur],['Cépage(s)',w=>w.cepages],['Millésime',w=>w.millesime],['Degré',w=>w.degre],['Contenance',w=>w.contenance],['Quantité',w=>+w.quantite||0],['Emplacement',w=>w.emplacement],["Prix d'achat",w=>w.prixAchat],['Devise',w=>w.devise],['Note moyenne /5',w=>w.notes?.moyenne??''],["Nb d'avis",w=>w.notes?.nbAvis??''],['Source note',w=>w.notes?.source],['Notes critiques',bestCrit],['Apogée début',w=>w.notes?.apogeeDebut??''],['Apogée fin',w=>w.notes?.apogeeFin??''],['Garde',garde],['Accords mets-vins',w=>(w.accords?.plats||[]).join(' ; ')],['Accord cuisine locale',w=>w.accords?.local],['Service',w=>[w.accords?.temperature,w.accords?.carafage].filter(Boolean).join(' · ')],['Prix moyen constaté',w=>w.notes?.prixMoyen??''],['Devise prix',w=>w.notes?.devisePrix],['Appréciation',w=>w.notes?.resume],['Sources',w=>(w.notes?.sources||[]).map(s=>s.url).join(' ')],['Mon commentaire',w=>w.commentaire],["Date d'ajout",w=>w.dateAjout]];
+function summary(keyFn,label){
+  const m=new Map();wines.forEach(w=>{const k=keyFn(w);const o=m.get(k)||{r:0,b:0,s:0,n:0};o.r++;o.b+=+w.quantite||0;if(w.notes?.moyenne){o.s+= +w.notes.moyenne;o.n++}m.set(k,o)});
+  return [[label,'Références','Bouteilles','Note moyenne /5'],...[...m.entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'fr')).map(([k,o])=>[k,o.r,o.b,o.n?+(o.s/o.n).toFixed(2):''])];
+}
+function sheet(aoa,widths){const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=widths.map(w=>({wch:w}));ws['!autofilter']={ref:XLSX.utils.encode_range({s:{c:0,r:0},e:{c:aoa[0].length-1,r:aoa.length-1}})};return ws}
+$('xls').addEventListener('click',async()=>{
+  if(!window.XLSX){alert2("Le module Excel n'a pas pu se charger. Rechargez la page.");return}
+  if(!downloads){alert2("Le téléchargement n'est pas disponible dans cette vue.");return}
+  const wb=XLSX.utils.book_new();
+  const main=[COLS.map(c=>c[0]),...sorted(wines).map(w=>COLS.map(c=>{const v=c[1](w);return v==null?'':v}))];
+  XLSX.utils.book_append_sheet(wb,sheet(main,COLS.map(c=>Math.max(10,Math.min(40,c[0].length+4)))),'Cave');
+  XLSX.utils.book_append_sheet(wb,sheet(summary(w=>provOf(w),'Provenance'),[34,12,12,16]),'Par provenance');
+  XLSX.utils.book_append_sheet(wb,sheet(summary(w=>w.cepages||'Cépage ?','Cépage(s)'),[40,12,12,16]),'Par cépage');
+  XLSX.utils.book_append_sheet(wb,sheet(summary(w=>w.millesime||'Sans millésime','Millésime'),[16,12,12,16]),'Par millésime');
+  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  const d=new Date(),stamp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  try{await downloads.save({filename:`Cave a vin ${stamp}.xlsx`,data:new Blob([buf])})}
+  catch(e){if(e?.code!=='declined')alert2("Export impossible : "+(e?.message||e?.code||''))}
+});
+
+
+/* ---------- stockage local (IndexedDB) ---------- */
+function toDataURL(blob){return new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=()=>rej(f.error);f.readAsDataURL(blob)})}
+function openIDB(){return new Promise((res,rej)=>{const q=indexedDB.open('cave-a-vin',1);q.onupgradeneeded=()=>q.result.createObjectStore('vins');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+function makeDB(idb){
+  const subs=[];
+  const all=()=>new Promise((res,rej)=>{const out=[];const c=idb.transaction('vins').objectStore('vins').openCursor();c.onsuccess=()=>{const k=c.result;if(k){const v=k.value,id=k.key;out.push({id,data:()=>v});k.continue()}else res(out)};c.onerror=()=>rej(c.error)});
+  const notify=async()=>{const docs=await all();subs.forEach(f=>f({docs}))};
+  const tx=fn=>new Promise((res,rej)=>{const t=idb.transaction('vins','readwrite');fn(t.objectStore('vins'));t.oncomplete=()=>{res();notify()};t.onerror=()=>rej(t.error)});
+  const get=id=>new Promise((res,rej)=>{const q=idb.transaction('vins').objectStore('vins').get(id);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+  return{all,tx,collection:()=>({onSnapshot(cb,err){subs.push(cb);notify().catch(err)}}),
+    doc(p){const id=p.split('/')[1];return{set:v=>tx(st=>st.put(v,id)),update:async v=>{const cur=(await get(id))||{};return tx(st=>st.put(Object.assign(cur,v),id))},delete:()=>tx(st=>st.delete(id))}}};
+}
+
+/* ---------- appel à l'API Claude (clé personnelle) ---------- */
+const LS={get:k=>{try{return localStorage.getItem('cave.'+k)||''}catch(_){return ''}},set:(k,v)=>{try{localStorage.setItem('cave.'+k,v)}catch(_){}}};
+async function askClaude(prompt,opts={}){
+  const key=LS.get('key');if(!key){openCfg();throw{message:"Ajoutez d'abord votre clé API Anthropic dans « Réglages et sauvegarde »."}}
+  const content=[];
+  for(const b of opts.images||[])content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:(await toDataURL(b)).split(',')[1]}});
+  content.push({type:'text',text:prompt});
+  const messages=[{role:'user',content}];
+  const body={model:LS.get('model')||'claude-sonnet-5-5',max_tokens:3000,messages};
+  if(opts.webSearch)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:5}];
+  let text='';
+  for(let turn=0;turn<4;turn++){
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+    let j={};try{j=await r.json()}catch(_){}
+    if(!r.ok)throw{code:r.status===429?'rate_limited':'api',message:j?.error?.message||('erreur '+r.status)};
+    text+=(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
+    if(j.stop_reason!=='pause_turn')break;
+    messages.push({role:'assistant',content:j.content});
+  }
+  const a=text.indexOf('{'),z=text.lastIndexOf('}');
+  if(a<0||z<a)throw{message:'réponse illisible'};
+  return JSON.parse(text.slice(a,z+1));
+}
+
+/* ---------- réglages, sauvegarde, restauration ---------- */
+function openCfg(){
+  const key=LS.get('key'),model=LS.get('model')||'claude-sonnet-5-5';
+  $('dlg').dataset.id='';
+  $('dlg').innerHTML=`<h2>Réglages et sauvegarde</h2>
+  <div class="fg">
+   <label class="w2">Clé API Anthropic<input id="key" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(key)}"></label>
+   <label>Modèle<select id="model">${[['claude-sonnet-5-5','Sonnet 5.5 (conseillé)'],['claude-haiku-5-5','Haiku 5.5 (plus économique)'],['claude-opus-5-5','Opus 5.5 (le plus précis)']].map(([v,l])=>`<option value="${v}"${v===model?' selected':''}>${l}</option>`).join('')}</select></label>
+  </div>
+  <p class="small">La clé se crée sur console.anthropic.com (facturation à l'usage). Elle reste uniquement dans ce navigateur, n'est jamais mise sur GitHub et n'est envoyée qu'à api.anthropic.com.</p>
+  <div class="row"><button class="pri" id="svk">Enregistrer</button><button id="delk">Effacer la clé</button></div>
+  <div class="det"><b>Sauvegarde de la cave</b>
+   <p class="small">Vos vins sont gardés dans ce navigateur, sur cet appareil. Faites une sauvegarde régulière, et utilisez « Restaurer » pour les retrouver sur un autre ordinateur ou téléphone.</p>
+   <div class="row"><button id="bk">Télécharger une sauvegarde</button><label class="small">Restaurer une sauvegarde<input type="file" id="rst" accept=".json,application/json"></label></div></div>
+  <div class="row"><button id="cl">Fermer</button></div>`;
+  $('ov').classList.add('on');
+  $('cl').onclick=close;
+  $('svk').onclick=()=>{LS.set('key',$('key').value.trim());LS.set('model',$('model').value);close()};
+  $('delk').onclick=()=>{LS.set('key','');$('key').value=''};
+  $('bk').onclick=async()=>{const docs=await db.all();const data=docs.map(d=>Object.assign({},d.data(),{id:d.id}));const d=new Date();await downloads.save({filename:`cave-a-vin-sauvegarde-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`,data:new Blob([JSON.stringify(data)],{type:'application/json'})})};
+  $('rst').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const list=JSON.parse(await f.text());if(!Array.isArray(list))throw 0;await db.tx(st=>list.forEach(w=>{if(w&&w.id){const{id,...v}=w;st.put(v,String(id))}}));alert2(list.length+' vin(s) restauré(s).')}catch(_){alert2("Ce fichier n'est pas une sauvegarde valide.")}};
+}
+$('cfg').addEventListener('click',openCfg);
+
+/* ---------- démarrage ---------- */
+(async()=>{
+  sample={json:askClaude};canImg=true;canWeb=true;
+  downloads={save:async({filename,data})=>{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));const a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);return{status:'saved'}}};
+  try{db=makeDB(await openIDB())}catch(e){$('listStatus').textContent="Ce navigateur ne permet pas d'enregistrer la cave (stockage local bloqué).";return}
+  db.collection('vins').onSnapshot(snap=>{wines=snap.docs.map(d=>Object.assign({id:d.id},d.data()));draw()},err=>{$('listStatus').textContent='Erreur de lecture : '+(err?.message||'')});
+  if(!LS.get('key'))$('impStatus').textContent="Première utilisation : ajoutez votre clé API Anthropic dans « Réglages et sauvegarde » (en bas, à côté d'Exporter).";
+})();
+}
+</script>
+</body>
+</html>
